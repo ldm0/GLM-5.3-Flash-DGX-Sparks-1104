@@ -26,8 +26,10 @@ ARG ZIG_ARCH=aarch64
 ARG ZIG_URL=https://ziglang.org/download/${ZIG_VERSION}/zig-${ZIG_ARCH}-linux-${ZIG_VERSION}.tar.xz
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+ARG UBUNTU_PORTS_MIRROR=http://ports.ubuntu.com/ubuntu-ports
 # libibverbs-dev is not linked (roce.zig dlopens libibverbs), but its presence keeps a verbs-aware build option honest.
-RUN apt-get update \
+RUN sed -i "s|http://ports.ubuntu.com/ubuntu-ports|${UBUNTU_PORTS_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git xz-utils cmake nasm libibverbs-dev \
  && rm -rf /var/lib/apt/lists/*
 RUN test -n "${ZIG_SHA256}" || { echo "ZIG_SHA256 build arg is required" >&2; exit 1; } \
@@ -78,7 +80,7 @@ FROM toolchain AS build
 ARG XGRAMMAR_REPO=https://github.com/mlc-ai/xgrammar.git
 ARG XGRAMMAR_TAG=v0.2.8
 ARG XGRAMMAR_COMMIT=97787376faee5ed8466cfad57c99855e4ce2f6aa
-RUN git clone -q --depth 1 --branch "${XGRAMMAR_TAG}" --recurse-submodules "${XGRAMMAR_REPO}" /src/xgrammar \
+RUN git clone -q --depth 1 --branch "${XGRAMMAR_TAG}" --recurse-submodules --shallow-submodules "${XGRAMMAR_REPO}" /src/xgrammar \
  && test "$(git -C /src/xgrammar rev-parse HEAD)" = "${XGRAMMAR_COMMIT}" \
  && test "$(git -C /src/xgrammar describe --tags --exact-match)" = "${XGRAMMAR_TAG}"
 
@@ -88,7 +90,7 @@ WORKDIR /src/tensorfold
 RUN test -n "${TF_REF}" || { echo "TF_REF build arg is required" >&2; exit 1; } \
  && git init -q . \
  && git remote add origin "${TF_REPO}" \
- && git fetch -q --depth 1 origin "${TF_REF}" \
+ && git -c http.version=HTTP/1.1 fetch -q --depth 1 origin "${TF_REF}" \
  && git checkout -q --detach FETCH_HEAD \
  && commit="$(git rev-parse HEAD)" \
  && if [[ "${TF_REF}" =~ ^[0-9a-f]{40}$ ]] && [[ "${commit}" != "${TF_REF}" ]]; then \
@@ -200,8 +202,11 @@ ARG SM=121
 ARG ZIG_VERSION=0.17.0
 ARG PATCHES_HASH=dev
 ARG NCCL_MIN=2.30.0
-RUN apt-get update \
+ARG UBUNTU_PORTS_MIRROR=http://ports.ubuntu.com/ubuntu-ports
+RUN sed -i "s|http://ports.ubuntu.com/ubuntu-ports|${UBUNTU_PORTS_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends libibverbs1 ibverbs-providers rdma-core \
+ && sed -i "s|${UBUNTU_PORTS_MIRROR}|http://ports.ubuntu.com/ubuntu-ports|g" /etc/apt/sources.list.d/ubuntu.sources \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=nccl /opt/nccl/ /opt/nccl/
 COPY --from=build ${PREFIX}/ ${PREFIX}/
